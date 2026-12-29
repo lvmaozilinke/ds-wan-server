@@ -1,0 +1,16 @@
+{
+  "name": "ds-wan-net-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ds-wan-net Phase 1 integrated server: HTTP room signaling + UDP reflection + UDP relay (zero dependencies)",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/server.test.js test/lobby.test.js"
+  },
+  "dependencies": {}
+}

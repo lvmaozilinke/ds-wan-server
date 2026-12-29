@@ -1,0 +1,20 @@
+[Unit]
+Description=MM3 ds-wan-net Multiplayer Signaling & UDP Relay Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ds-wan-server
+Environment=HTTP_PORT=8787
+Environment=UDP_PORT=8788
+Environment=HOST=::
+# 反向代理（Lucky/Nginx/Cloudflare）后按真实客户端 IP 限流；直连部署时请去掉
+Environment=TRUST_PROXY=1
+Environment=HTTP_RATE_LIMIT_PER_MIN=240
+ExecStart=/usr/bin/node /opt/ds-wan-server/src/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
