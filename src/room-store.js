@@ -182,8 +182,11 @@ export class RoomStore {
       hostName: normalizeHostName(address.hostName),
       ruleSummary: '',
       rules: '',
+      hostReady: false,
+      hostSave: '',
       guestName: '',
       guestReady: false,
+      guestSave: '',
       dsState: 'lobby',
       nextEventSeq: 0,
       events: [],
@@ -271,19 +274,38 @@ export class RoomStore {
     if (action === 'guest_join') {
       room.guestName = sender;
       room.guestReady = false;
+      room.guestSave = '';
       evType = 'join';
+    } else if (action === 'host_save') {
+      room.hostSave = text.slice(0, 96);
+      evType = 'save';
+    } else if (action === 'guest_save') {
+      room.guestName = sender;
+      room.guestSave = text.slice(0, 96);
+      evType = 'save';
+    } else if (action === 'host_ready') {
+      room.hostReady = true;
+      if (text) room.hostSave = text.slice(0, 96);
+      evType = 'ready';
+      evText = 'host';
+    } else if (action === 'host_unready') {
+      room.hostReady = false;
+      evType = 'unready';
+      evText = 'host';
     } else if (action === 'guest_ready') {
       room.guestName = sender;
       room.guestReady = true;
+      if (text) room.guestSave = text.slice(0, 96);
       evType = 'ready';
-      evText = '1';
+      evText = 'guest';
     } else if (action === 'guest_unready') {
       room.guestReady = false;
       evType = 'unready';
-      evText = '0';
+      evText = 'guest';
     } else if (action === 'guest_leave') {
       room.guestReady = false;
       room.guestName = '';
+      room.guestSave = '';
       evType = 'leave';
     } else if (action === 'host_leave') {
       evType = 'leave';
