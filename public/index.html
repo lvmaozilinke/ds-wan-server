@@ -537,6 +537,7 @@
     if (room.version) meta.appendChild(el('span', 'tag ver', room.version));
     meta.appendChild(el('span', 'sep', '·'));
     meta.appendChild(el('span', '', '已创建 ' + fmtDuration(room.ageSeconds) + '前'));
+    if (room.ruleSummary) meta.appendChild(el('span', 'badge', room.ruleSummary));
     if (room.isPublic) meta.appendChild(el('span', 'badge pub', '游戏内公开'));
     main.appendChild(meta);
     card.appendChild(main);

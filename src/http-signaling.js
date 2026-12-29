@@ -378,6 +378,9 @@ export function createSignalingHandler(options) {
         case '/api/room/meta':
           handleRoomMeta(req, res, store, url.searchParams, ip);
           return;
+        case '/api/room/signal':
+          handleRoomSignal(req, res, store, url.searchParams);
+          return;
         default:
           sendText(res, 404, 'error notfound');
       }
@@ -496,6 +499,8 @@ function handleRoomMeta(req, res, store, params, ip) {
   if (params.has('name')) meta.name = params.get('name');
   if (params.has('mode')) meta.mode = params.get('mode');
   if (params.has('host')) meta.hostName = params.get('host');
+  if (params.has('ruleSummary')) meta.ruleSummary = params.get('ruleSummary');
+  if (params.has('rules')) meta.rules = params.get('rules');
   if (params.has('public')) {
     const pub = params.get('public');
     if (pub === '1' || pub === 'true') meta.isPublic = true;
@@ -512,11 +517,45 @@ function handleRoomMeta(req, res, store, params, ip) {
       mode: modeInfo.id,
       modeLabel: modeInfo.label,
       modeShortLabel: modeInfo.shortLabel,
-      modeRule: modeInfo.rule,
+      modeRule: room.ruleSummary || modeInfo.rule,
+      ruleSummary: room.ruleSummary || '',
+      rules: room.rules || '',
       hostName: room.hostName || '',
       isPublic: room.isPublic === true,
     },
   });
+}
+
+/**
+ * POST /api/room/signal?code=...&action=...&sender=...[&text=...&rules=...&ruleSummary=...]
+ * 房间大厅轻量实时信令（join / ready / unready / leave / host_ds_state / chat）。
+ */
+function handleRoomSignal(req, res, store, params) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'method' });
+    return;
+  }
+
+  const code = normalizeCode(params.get('code'));
+  const room = code === null ? null : store.getRoom(code);
+  if (!room) {
+    sendJson(res, 404, { ok: false, error: 'room' });
+    return;
+  }
+
+  const result = store.postRoomSignal(room.code, {
+    action: params.get('action') ?? '',
+    sender: params.get('sender') ?? '',
+    text: params.get('text') ?? '',
+    rules: params.get('rules') ?? '',
+    ruleSummary: params.get('ruleSummary') ?? '',
+  });
+  if (!result) {
+    sendJson(res, 400, { ok: false, error: 'action' });
+    return;
+  }
+
+  sendJson(res, 200, { ok: true, seq: result.event.seq, event: result.event });
 }
 
 /**

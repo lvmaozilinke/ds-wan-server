@@ -247,9 +247,10 @@ test('网页大厅: 列出全部活跃房间（含私有），不泄露地址与
   assert.equal(JSON.stringify(data.games).includes('"ip"'), false, '游戏聚合里不应出现 ip 字段');
   const roomKeys = Object.keys(data.rooms[0]).sort();
   assert.deepEqual(roomKeys, [
-    'ageSeconds', 'code', 'createdAt', 'gameId', 'gameKnown', 'gameTitle', 'hostName', 'isPublic',
-    'lastActive', 'maxPlayers', 'mode', 'modeConstraints', 'modeLabel', 'modeRule', 'modeShortLabel',
-    'name', 'players', 'status', 'version',
+    'ageSeconds', 'code', 'createdAt', 'dsState', 'events', 'gameId', 'gameKnown', 'gameTitle',
+    'guestName', 'guestReady', 'hostName', 'isPublic', 'lastActive', 'maxPlayers', 'mode',
+    'modeConstraints', 'modeLabel', 'modeRule', 'modeShortLabel', 'name', 'players', 'ruleSummary',
+    'rules', 'status', 'version',
   ]);
 
   // 原有 /rooms 协议行为不变：只列公开、未满、版本匹配的房间

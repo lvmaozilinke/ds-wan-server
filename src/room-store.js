@@ -180,6 +180,13 @@ export class RoomStore {
       name: normalizeRoomName(address.name),
       mode: normalizeModeId(address.mode),
       hostName: normalizeHostName(address.hostName),
+      ruleSummary: '',
+      rules: '',
+      guestName: '',
+      guestReady: false,
+      dsState: 'lobby',
+      nextEventSeq: 0,
+      events: [],
       createdAt: now,
       lastActive: now,
       peers: new Map(),
@@ -232,8 +239,78 @@ export class RoomStore {
     if (meta.name !== undefined) room.name = normalizeRoomName(meta.name);
     if (meta.mode !== undefined) room.mode = normalizeModeId(meta.mode);
     if (meta.hostName !== undefined) room.hostName = normalizeHostName(meta.hostName);
+    if (meta.ruleSummary !== undefined) {
+      room.ruleSummary = String(meta.ruleSummary ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 96);
+    }
+    if (meta.rules !== undefined) {
+      room.rules = String(meta.rules ?? '').replace(/[\r\n\t]/g, '').trim().slice(0, 32);
+    }
     if (typeof meta.isPublic === 'boolean') room.isPublic = meta.isPublic;
     return room;
+  }
+
+  /**
+   * 写入房间大厅实时信令事件（解决 DS WM 连接前 dswan_mm3_send_chat 不可用的问题）。
+   * action: guest_join | guest_ready | guest_unready | guest_leave | host_leave | host_ds_state | chat
+   */
+  postRoomSignal(code, signal = {}) {
+    const room = this.getRoom(code);
+    if (!room) return null;
+
+    const action = String(signal.action ?? '').trim().toLowerCase();
+    const sender = String(signal.sender ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 24) || '玩家';
+    const text = String(signal.text ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 200);
+    const rules = String(signal.rules ?? '').replace(/[\r\n\t]/g, '').trim().slice(0, 32);
+    const ruleSummary = String(signal.ruleSummary ?? '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 96);
+
+    if (rules) room.rules = rules;
+    if (ruleSummary) room.ruleSummary = ruleSummary;
+
+    let evType = '';
+    let evText = text;
+    if (action === 'guest_join') {
+      room.guestName = sender;
+      room.guestReady = false;
+      evType = 'join';
+    } else if (action === 'guest_ready') {
+      room.guestName = sender;
+      room.guestReady = true;
+      evType = 'ready';
+      evText = '1';
+    } else if (action === 'guest_unready') {
+      room.guestReady = false;
+      evType = 'unready';
+      evText = '0';
+    } else if (action === 'guest_leave') {
+      room.guestReady = false;
+      room.guestName = '';
+      evType = 'leave';
+    } else if (action === 'host_leave') {
+      evType = 'leave';
+    } else if (action === 'host_ds_state') {
+      room.dsState = text || 'ds_open';
+      evType = text === 'ds_open' ? 'ds_open' : 'ds_state';
+      evText = rules || room.rules || text;
+    } else if (action === 'chat' && text.length > 0) {
+      evType = 'chat';
+    } else {
+      return null;
+    }
+
+    room.nextEventSeq = (room.nextEventSeq || 0) + 1;
+    const ev = {
+      seq: room.nextEventSeq,
+      type: evType,
+      sender,
+      text: evText,
+      ts: Date.now(),
+    };
+    if (!Array.isArray(room.events)) room.events = [];
+    room.events.push(ev);
+    if (room.events.length > 24) {
+      room.events.splice(0, room.events.length - 24);
+    }
+    return { room, event: ev };
   }
 
   /**
