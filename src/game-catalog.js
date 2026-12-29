@@ -60,3 +60,71 @@ export function resolveGame(version) {
   if (game) return { game, known: true };
   return { game: UNKNOWN_GAME, known: false };
 }
+
+/** 默认联机对战模式 id。 */
+export const DEFAULT_MODE_ID = 'free';
+
+/**
+ * MM3 联机模式目录。供大厅展示、房间筛选与客户端存档校验共用。
+ */
+export const MM3_BATTLE_MODES = Object.freeze([
+  Object.freeze({
+    id: 'free',
+    label: '无限制战',
+    shortLabel: '无限制',
+    rule: '无特殊限制，任意队伍与战车均可参战',
+    constraints: Object.freeze({ type: 'none' }),
+  }),
+  Object.freeze({
+    id: 'tank_100t',
+    label: '战车 100T 限制战',
+    shortLabel: '战车100T',
+    rule: '参战战车总重量不得超过 100.00t',
+    constraints: Object.freeze({ type: 'max_total_tank_weight_t', maxTons: 100 }),
+  }),
+  Object.freeze({
+    id: 'bike_only',
+    label: '摩托限定战',
+    shortLabel: '摩托限定',
+    rule: '仅允许摩托车类载具参战',
+    constraints: Object.freeze({ type: 'bike_only' }),
+  }),
+  Object.freeze({
+    id: 'on_foot',
+    label: '白刃战（徒步）',
+    shortLabel: '白刃战',
+    rule: '禁止乘车，全员徒步参战',
+    constraints: Object.freeze({ type: 'on_foot' }),
+  }),
+  Object.freeze({
+    id: 'trade',
+    label: '道具 / 战车交换',
+    shortLabel: '通信交换',
+    rule: '联机交换道具或战车',
+    constraints: Object.freeze({ type: 'trade' }),
+  }),
+]);
+
+/**
+ * 规范化模式 id；未知值统一回落到 DEFAULT_MODE_ID。
+ * @param {unknown} raw
+ * @returns {string}
+ */
+export function normalizeModeId(raw) {
+  if (typeof raw !== 'string') return DEFAULT_MODE_ID;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned.length === 0) return DEFAULT_MODE_ID;
+  for (const mode of MM3_BATTLE_MODES) {
+    if (mode.id === cleaned) return mode.id;
+  }
+  return DEFAULT_MODE_ID;
+}
+
+/**
+ * 按模式 id 获取完整模式定义；未知值返回默认模式。
+ * @param {unknown} modeId
+ */
+export function resolveMode(modeId) {
+  const id = normalizeModeId(modeId);
+  return MM3_BATTLE_MODES.find((m) => m.id === id) ?? MM3_BATTLE_MODES[0];
+}

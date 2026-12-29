@@ -18,6 +18,7 @@
 
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
+import { MM3_BATTLE_MODES, resolveMode } from './game-catalog.js';
 import { buildLobbySnapshot } from './lobby.js';
 import {
   HOST_PEER_ID,
@@ -371,6 +372,12 @@ export function createSignalingHandler(options) {
         case '/api/lobby':
           handleLobbyApi(req, res, store, getStats, ip);
           return;
+        case '/api/modes':
+          handleModesApi(req, res);
+          return;
+        case '/api/room/meta':
+          handleRoomMeta(req, res, store, url.searchParams, ip);
+          return;
         default:
           sendText(res, 404, 'error notfound');
       }
@@ -434,6 +441,85 @@ function handleLobbyApi(req, res, store, getStats, ip) {
 }
 
 /**
+ * GET /api/modes （联机对战模式列表）
+ */
+function handleModesApi(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendText(res, 405, 'error method');
+    return;
+  }
+  sendJson(res, 200, { ok: true, modes: MM3_BATTLE_MODES }, req.method === 'HEAD');
+}
+
+/**
+ * POST /api/room/meta?code=...&name=...&mode=...&host=...&public=1|0[&token=...]
+ * 房主更新房间元数据（供 mm3.exe 在 dswan.dll 建房后补充模式、房主昵称和公开状态）。
+ */
+function handleRoomMeta(req, res, store, params, ip) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { ok: false, error: 'method' });
+    return;
+  }
+
+  const code = normalizeCode(params.get('code'));
+  const room = code === null ? null : store.getRoom(code);
+  if (!room) {
+    sendJson(res, 404, { ok: false, error: 'room' });
+    return;
+  }
+
+  const host = store.getPeer(room, HOST_PEER_ID);
+  if (!host) {
+    sendJson(res, 404, { ok: false, error: 'room' });
+    return;
+  }
+
+  const token = params.get('token');
+  if (token !== null && token.length > 0) {
+    const peer = store.findPeerByToken(room, token);
+    if (!peer || peer.peerId !== HOST_PEER_ID) {
+      sendJson(res, 403, { ok: false, error: 'auth' });
+      return;
+    }
+  } else {
+    const samePublic = ip === host.ip;
+    const sameLocal = Boolean(host.lip && ip === host.lip);
+    const loopbackAllowed = ip === '127.0.0.1' || ip === '::1';
+    const bothPrivate = isLoopbackOrPrivate(ip) && isLoopbackOrPrivate(host.ip);
+    if (!samePublic && !sameLocal && !loopbackAllowed && !bothPrivate) {
+      sendJson(res, 403, { ok: false, error: 'auth' });
+      return;
+    }
+  }
+
+  const meta = {};
+  if (params.has('name')) meta.name = params.get('name');
+  if (params.has('mode')) meta.mode = params.get('mode');
+  if (params.has('host')) meta.hostName = params.get('host');
+  if (params.has('public')) {
+    const pub = params.get('public');
+    if (pub === '1' || pub === 'true') meta.isPublic = true;
+    else if (pub === '0' || pub === 'false') meta.isPublic = false;
+  }
+
+  store.updateRoomMeta(room.code, meta);
+  const modeInfo = resolveMode(room.mode);
+  sendJson(res, 200, {
+    ok: true,
+    room: {
+      code: room.code,
+      name: room.name,
+      mode: modeInfo.id,
+      modeLabel: modeInfo.label,
+      modeShortLabel: modeInfo.shortLabel,
+      modeRule: modeInfo.rule,
+      hostName: room.hostName || '',
+      isPublic: room.isPublic === true,
+    },
+  });
+}
+
+/**
  * POST /create?ip&port&lip&lport&v[&public=1][&name=...]
  * 200: code/token/peer_id 0/relay_port
  * 400: error addr  503: error full  429: error rate_limit
@@ -458,6 +544,8 @@ function handleCreate(req, res, store, params, getStats) {
     version: params.get('v'),
     isPublic: params.get('public') === '1',
     name: params.get('name'),
+    mode: params.get('mode'),
+    hostName: params.get('host'),
   });
   if (!created) {
     sendText(res, 503, 'error full');
@@ -615,7 +703,7 @@ function handleRooms(req, res, store, params) {
     return;
   }
 
-  const rooms = store.listPublicRooms(params.get('v'));
+  const rooms = store.listPublicRooms(params.get('v'), params.get('mode'));
   if (rooms.length === 0) {
     sendText(res, 200, 'none');
     return;

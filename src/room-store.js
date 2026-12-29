@@ -11,6 +11,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { DEFAULT_MODE_ID, normalizeModeId } from './game-catalog.js';
 
 /** 房间码字符集（去掉易混淆的 0/O/1/I）。 */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -28,6 +29,8 @@ export const TOKEN_PREFIX_BYTES = 8;
 export const MAX_CLEANUP_INTERVAL_MS = 1_000;
 /** 公开大厅房间名最大长度（字符数，按码点计）。 */
 export const MAX_ROOM_NAME_LENGTH = 32;
+/** 房主昵称最大长度（字符数，按码点计）。 */
+export const MAX_HOST_NAME_LENGTH = 24;
 /** 未指定房间名时的默认值。 */
 export const DEFAULT_ROOM_NAME = 'Room';
 
@@ -175,6 +178,8 @@ export class RoomStore {
       version: normalizeVersion(address.version),
       isPublic: address.isPublic === true,
       name: normalizeRoomName(address.name),
+      mode: normalizeModeId(address.mode),
+      hostName: normalizeHostName(address.hostName),
       createdAt: now,
       lastActive: now,
       peers: new Map(),
@@ -216,6 +221,22 @@ export class RoomStore {
   }
 
   /**
+   * 更新房间的扩展元数据（名称 / 玩法模式 / 房主昵称 / 公开标志）。
+   * @param {string} code
+   * @param {{ name?: unknown, mode?: unknown, hostName?: unknown, isPublic?: boolean }} meta
+   * @returns {Room|null}
+   */
+  updateRoomMeta(code, meta = {}) {
+    const room = this.getRoom(code);
+    if (!room) return null;
+    if (meta.name !== undefined) room.name = normalizeRoomName(meta.name);
+    if (meta.mode !== undefined) room.mode = normalizeModeId(meta.mode);
+    if (meta.hostName !== undefined) room.hostName = normalizeHostName(meta.hostName);
+    if (typeof meta.isPublic === 'boolean') room.isPublic = meta.isPublic;
+    return room;
+  }
+
+  /**
    * 列出公开大厅中可加入的房间。
    *
    * 过滤条件：isPublic === true、未满（peers.size < 8）、Host 仍在、版本完全匹配。
@@ -223,15 +244,19 @@ export class RoomStore {
    * 因此不传 v（null）只匹配同样没有版本号的房间。
    *
    * @param {string|null|undefined} [version] 客户端请求的版本号
+   * @param {string|null|undefined} [mode] 可选模式过滤
    * @returns {Room[]} 按创建时间、房间码排序（稳定顺序，便于缓存与断言）
    */
-  listPublicRooms(version) {
+  listPublicRooms(version, mode) {
+    const hasModeFilter = typeof mode === 'string' && mode.trim().length > 0;
+    const modeFilter = hasModeFilter ? normalizeModeId(mode) : null;
     const result = [];
     for (const room of this.rooms.values()) {
       if (room.isPublic !== true) continue;
       if (room.peers.size >= MAX_PEERS_PER_ROOM) continue;
       if (!room.peers.has(HOST_PEER_ID)) continue;
       if (!versionMatches(room.version, version)) continue;
+      if (modeFilter !== null && (room.mode ?? DEFAULT_MODE_ID) !== modeFilter) continue;
       result.push(room);
     }
 
@@ -400,6 +425,26 @@ export function normalizeRoomName(value) {
   const chars = Array.from(cleaned);
   if (chars.length <= MAX_ROOM_NAME_LENGTH) return cleaned;
   return chars.slice(0, MAX_ROOM_NAME_LENGTH).join('');
+}
+
+/**
+ * 房主昵称规范化：过滤控制字符，截断至 24 个字符（缺省空串）。
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeHostName(value) {
+  if (typeof value !== 'string') return '';
+
+  const cleaned = value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+    .trim();
+
+  if (cleaned.length === 0) return '';
+
+  const chars = Array.from(cleaned);
+  if (chars.length <= MAX_HOST_NAME_LENGTH) return cleaned;
+  return chars.slice(0, MAX_HOST_NAME_LENGTH).join('');
 }
 
 /**

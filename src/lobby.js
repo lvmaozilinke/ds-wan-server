@@ -10,7 +10,7 @@
  * 仅使用 Node.js 内置模块。
  */
 
-import { GAME_CATALOG, UNKNOWN_GAME, resolveGame } from './game-catalog.js';
+import { GAME_CATALOG, MM3_BATTLE_MODES, UNKNOWN_GAME, resolveGame, resolveMode } from './game-catalog.js';
 import { HOST_PEER_ID, MAX_PEERS_PER_ROOM } from './room-store.js';
 
 /** 快照结构版本号（字段增减时递增，便于前端/脚本判断）。 */
@@ -70,12 +70,19 @@ export function buildLobbySnapshot(store, options = {}) {
     if (!room.peers.has(HOST_PEER_ID)) continue;
 
     const { game, known } = resolveGame(room.version);
+    const modeInfo = resolveMode(room.mode);
     const players = room.peers.size;
     const full = players >= MAX_PEERS_PER_ROOM;
 
     rooms.push({
       code: room.code,
       name: room.name,
+      mode: modeInfo.id,
+      modeLabel: modeInfo.label,
+      modeShortLabel: modeInfo.shortLabel,
+      modeRule: modeInfo.rule,
+      modeConstraints: modeInfo.constraints,
+      hostName: room.hostName || '',
       version: room.version,
       gameId: game.id,
       gameTitle: game.title,
@@ -153,6 +160,7 @@ export function buildLobbySnapshot(store, options = {}) {
       udpPort,
     },
     games,
+    modes: MM3_BATTLE_MODES,
     rooms,
   };
 }

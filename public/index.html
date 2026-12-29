@@ -522,9 +522,18 @@
     card.appendChild(codeWrap);
 
     var main = el('div', 'room-main');
-    main.appendChild(el('div', 'room-name', room.name || 'Room'));
+    var titleLine = el('div', 'room-name', room.name || 'Room');
+    if (room.modeShortLabel || room.modeLabel) {
+      titleLine.appendChild(document.createTextNode(' '));
+      titleLine.appendChild(el('span', 'badge pub', room.modeShortLabel || room.modeLabel));
+    }
+    main.appendChild(titleLine);
     var meta = el('div', 'room-meta');
     meta.appendChild(el('span', 'game-name', room.gameTitle || '未知游戏'));
+    if (room.hostName) {
+      meta.appendChild(el('span', 'sep', '·'));
+      meta.appendChild(el('span', '', '房主：' + room.hostName));
+    }
     if (room.version) meta.appendChild(el('span', 'tag ver', room.version));
     meta.appendChild(el('span', 'sep', '·'));
     meta.appendChild(el('span', '', '已创建 ' + fmtDuration(room.ageSeconds) + '前'));

@@ -247,8 +247,9 @@ test('网页大厅: 列出全部活跃房间（含私有），不泄露地址与
   assert.equal(JSON.stringify(data.games).includes('"ip"'), false, '游戏聚合里不应出现 ip 字段');
   const roomKeys = Object.keys(data.rooms[0]).sort();
   assert.deepEqual(roomKeys, [
-    'ageSeconds', 'code', 'createdAt', 'gameId', 'gameKnown', 'gameTitle', 'isPublic',
-    'lastActive', 'maxPlayers', 'name', 'players', 'status', 'version',
+    'ageSeconds', 'code', 'createdAt', 'gameId', 'gameKnown', 'gameTitle', 'hostName', 'isPublic',
+    'lastActive', 'maxPlayers', 'mode', 'modeConstraints', 'modeLabel', 'modeRule', 'modeShortLabel',
+    'name', 'players', 'status', 'version',
   ]);
 
   // 原有 /rooms 协议行为不变：只列公开、未满、版本匹配的房间
@@ -395,4 +396,65 @@ test('TRUST_PROXY 环境变量解析', () => {
   assert.equal(readEnvOptions({ TRUST_PROXY: 'true' }).trustProxy, true);
   assert.equal(readEnvOptions({ TRUST_PROXY: 'YES' }).trustProxy, true);
   assert.equal(readEnvOptions({ TRUST_PROXY: 'on' }).trustProxy, true);
+});
+
+test('联机模式目录与房间元数据更新 (/api/modes, /api/room/meta)', async (t) => {
+  const ctx = await startServer(t, { trustProxy: true });
+  const { http, lobby } = ctx;
+
+  // 1. 获取模式列表
+  const modesRes = await http('GET', '/api/modes');
+  assert.equal(modesRes.status, 200);
+  const modesJson = JSON.parse(modesRes.body);
+  assert.equal(modesJson.ok, true);
+  assert.deepEqual(modesJson.modes.map((m) => m.id), ['free', 'tank_100t', 'bike_only', 'on_foot', 'trade']);
+
+  // 2. 创建房间时携带 mode 与 host
+  const created = await createRoom(ctx, {
+    ip: '198.51.100.10',
+    port: 41010,
+    extra: '&public=1&name=TankDuel&mode=tank_100t&host=%E7%8C%8E%E4%BA%BA%E7%94%B2',
+    headers: { 'x-forwarded-for': '198.51.100.10' },
+  });
+
+  const snap1 = (await lobby()).data;
+  assert.equal(Array.isArray(snap1.modes), true);
+  const room1 = snap1.rooms.find((r) => r.code === created.code);
+  assert.equal(room1.mode, 'tank_100t');
+  assert.equal(room1.modeShortLabel, '战车100T');
+  assert.equal(room1.hostName, '猎人甲');
+
+  // 3. 房主通过同 IP（无 token）更新元数据成功
+  const metaIp = await http(
+    'POST',
+    `/api/room/meta?code=${created.code}&mode=bike_only&host=Biker&name=MotoCup&public=1`,
+    { 'x-forwarded-for': '198.51.100.10' },
+  );
+  assert.equal(metaIp.status, 200);
+  const metaIpJson = JSON.parse(metaIp.body);
+  assert.equal(metaIpJson.ok, true);
+  assert.equal(metaIpJson.room.mode, 'bike_only');
+  assert.equal(metaIpJson.room.hostName, 'Biker');
+  assert.equal(metaIpJson.room.name, 'MotoCup');
+
+  // 4. 非房主 IP（无 token）被拒绝 403
+  const metaDenied = await http(
+    'POST',
+    `/api/room/meta?code=${created.code}&mode=on_foot`,
+    { 'x-forwarded-for': '203.0.113.99' },
+  );
+  assert.equal(metaDenied.status, 403);
+
+  // 5. 携带房主 token 即使不同 IP 也可更新
+  const metaTok = await http(
+    'POST',
+    `/api/room/meta?code=${created.code}&mode=on_foot&token=${created.token}`,
+    { 'x-forwarded-for': '203.0.113.99' },
+  );
+  assert.equal(metaTok.status, 200);
+  assert.equal(JSON.parse(metaTok.body).room.mode, 'on_foot');
+
+  // 6. 房间不存在返回 404
+  const metaMissing = await http('POST', '/api/room/meta?code=ZZZZZZ&mode=free');
+  assert.equal(metaMissing.status, 404);
 });
